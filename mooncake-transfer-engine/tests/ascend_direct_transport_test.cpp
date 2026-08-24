@@ -2045,6 +2045,24 @@ TEST(RoceModeDetectionTest, IsRoceModeEnabled_FromHcclEnv) {
     unsetenv("HCCL_INTRA_ROCE_ENABLE");
 }
 
+TEST(AdxlPortRangeTest, UsesDefaultWhenEnvironmentIsAbsentOrInvalid) {
+    unsetenv("ASCEND_PORT_RANGE");
+    EXPECT_EQ(GetAdxlPortRange(), 100);
+
+    setenv("ASCEND_PORT_RANGE", "0", 1);
+    EXPECT_EQ(GetAdxlPortRange(), 100);
+
+    setenv("ASCEND_PORT_RANGE", "not-a-number", 1);
+    EXPECT_EQ(GetAdxlPortRange(), 100);
+    unsetenv("ASCEND_PORT_RANGE");
+}
+
+TEST(AdxlPortRangeTest, UsesPositiveEnvironmentOverride) {
+    setenv("ASCEND_PORT_RANGE", "8", 1);
+    EXPECT_EQ(GetAdxlPortRange(), 8);
+    unsetenv("ASCEND_PORT_RANGE");
+}
+
 // -----------------------------------------------------------------------------
 // Store vs P2P protocol split via a single ASCEND_GLOBAL_RESOURCE_CONFIG:
 // top-level = default (P2P, e.g. HCCS), optional "store" sub-object overrides
