@@ -77,6 +77,8 @@ class ScopeGuard {
 
 std::string GenAdxlEngineName(const std::string &ip, const uint64_t port);
 
+int32_t GetAdxlPortRange();
+
 uint16_t FindAdxlListenPort(int32_t base_port, int32_t device_id);
 
 // True when HCCL_INTRA_ROCE_ENABLE=1 or ASCEND_GLOBAL_RESOURCE_CONFIG sets

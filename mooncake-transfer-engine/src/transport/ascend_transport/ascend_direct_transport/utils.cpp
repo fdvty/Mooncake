@@ -16,7 +16,9 @@
 #include "transport/ascend_transport/ascend_direct_transport/utils.h"
 
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <pthread.h>
 #include <random>
 #include <string>
@@ -33,8 +35,9 @@
 
 namespace mooncake {
 namespace {
-constexpr int32_t kPortRange = 100;
+constexpr int32_t kDefaultPortRange = 100;
 constexpr int32_t kMaxGenPortAttempts = 500;
+constexpr const char* kPortRangeEnv = "ASCEND_PORT_RANGE";
 constexpr const char* kProtocolDescFlatKey =
     "comm_resource_config.protocol_desc";
 constexpr const char* kRocePrefix = "roce:";
@@ -209,18 +212,46 @@ std::string GenAdxlEngineName(const std::string& ip, const uint64_t port) {
     return ip + ":" + std::to_string(port);
 }
 
+int32_t GetAdxlPortRange() {
+    const char* port_range_env = std::getenv(kPortRangeEnv);
+    if (port_range_env == nullptr) {
+        return kDefaultPortRange;
+    }
+
+    std::optional<int32_t> port_range =
+        parseFromString<int32_t>(port_range_env);
+    if (!port_range.has_value() || port_range.value() <= 0) {
+        LOG(WARNING) << kPortRangeEnv << " is not a positive integer, value:"
+                     << port_range_env << "; using default:"
+                     << kDefaultPortRange;
+        return kDefaultPortRange;
+    }
+    return port_range.value();
+}
+
 uint16_t FindAdxlListenPort(int32_t base_port, int32_t device_id) {
     int32_t physical_dev_id;
     CHECK_ACL(aclrtGetPhyDevIdByLogicDevId(device_id, &physical_dev_id));
     static std::random_device rand_gen;
     std::uniform_int_distribution rand_dist;
-    const int min_port = base_port + physical_dev_id * kPortRange;
-    const int max_port = base_port + (physical_dev_id + 1) * kPortRange;
+    const int32_t port_range = GetAdxlPortRange();
+    const int64_t min_port = static_cast<int64_t>(base_port) +
+                             static_cast<int64_t>(physical_dev_id) * port_range;
+    const int64_t max_port = min_port + port_range - 1;
+    if (min_port <= 0 ||
+        max_port > std::numeric_limits<uint16_t>::max()) {
+        LOG(ERROR) << "Invalid Ascend Direct port range, base_port=" << base_port
+                   << ", physical_device_id=" << physical_dev_id
+                   << ", port_range=" << port_range
+                   << ", resolved_range=" << min_port << "-" << max_port;
+        return 0;
+    }
     LOG(INFO) << "Find available between " << min_port << " and " << max_port;
     bool use_ipv6 = globalConfig().use_ipv6;
     int sockfd;
     for (int attempt = 0; attempt < kMaxGenPortAttempts; ++attempt) {
-        int port = min_port + rand_dist(rand_gen) % (max_port - min_port + 1);
+        int32_t port = static_cast<int32_t>(
+            min_port + rand_dist(rand_gen) % (max_port - min_port + 1));
         sockfd = socket(use_ipv6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0);
         if (sockfd == -1) {
             continue;
